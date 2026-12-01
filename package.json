@@ -10,7 +10,9 @@
     "db:up": "docker compose up -d",
     "db:migrate": "bun --bun run prisma migrate deploy",
     "db:seed": "bun prisma/seed.ts",
-    "db:setup": "bun run db:up && bun run db:migrate && bun --bun run prisma generate && bun run db:seed"
+    "db:setup": "bun run db:up && bun run db:migrate && bun --bun run prisma generate && bun run db:seed",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@better-auth/utils": "^0.5.1",
