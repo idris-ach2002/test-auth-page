@@ -44,3 +44,8 @@ next-env.d.ts
 
 # keep the example env file in git
 !.env.example
+
+# Cloudflare build and local secrets
+/.open-next/
+/.wrangler/
+.dev.vars*

@@ -1,0 +1,48 @@
+"""Check the real deployed URL without printing credentials or mailbox content."""
+import base64
+import http.cookiejar
+import json
+import os
+import urllib.error
+import urllib.request
+
+base = os.environ["BETTER_AUTH_URL"].rstrip("/")
+password = os.environ["DEMO_ACCESS_PASSWORD"]
+basic = "Basic " + base64.b64encode(("reviewer:" + password).encode()).decode()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+def call(path, body=None, protected=True):
+    headers = {"Accept": "application/json, text/html", "Origin": base}
+    if protected:
+        headers["Authorization"] = basic
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body).encode()
+    try:
+        with opener.open(urllib.request.Request(base + path, data=data, headers=headers), timeout=45) as res:
+            return res.status, res.read(), res.geturl()
+    except urllib.error.HTTPError as error:
+        return error.code, b"", error.geturl()
+
+def check(condition, label):
+    if not condition:
+        raise RuntimeError("Smoke check failed: " + label)
+    print("PASS:", label)
+
+for path in ("/login", "/code", "/api/companies"):
+    check(call(path, protected=False)[0] == 401, "anonymous access blocked: " + path)
+for path in ("/fr/login", "/en/login", "/email"):
+    check(call(path)[0] == 200, "page responds: " + path)
+status, body, _ = call("/api/companies")
+check(status == 200 and isinstance(json.loads(body), list) and len(json.loads(body)) > 0, "server company data")
+status, _, url = call("/fr/dashboard")
+check(status == 200 and "/login" in url, "unauthenticated dashboard redirect")
+status, _, _ = call("/api/auth/sign-in/email", {"email": "none@example.com", "password": "Stolos-Test-2026"})
+check(status == 200, "seeded account sign-in")
+status, body, _ = call("/api/auth/get-session")
+check(status == 200 and json.loads(body).get("user", {}).get("email") == "none@example.com", "real authenticated session")
+status, _, url = call("/fr/dashboard")
+check(status == 200 and "/dashboard" in url, "authenticated dashboard")
+check(call("/code")[0] == 200, "protected test mailbox responds")
+check(call("/api/auth/sign-out", {})[0] == 200, "sign out")
