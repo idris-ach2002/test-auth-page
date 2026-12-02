@@ -25,10 +25,11 @@ export function ForgotPassword({ locale }: { locale: Locale }) {
   const { register, handleSubmit, setError: fieldError, formState: { errors } } = useForm<{ email: string }>({ defaultValues: { email: "" } });
   const { seconds, start } = useCooldown("stolos-reset-cooldown");
   useEffect(() => {
-    const saved = sessionStorage.getItem(resetKey);
-    // Restore the browser-only confirmation state after hydration.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (saved) setSubmitted(saved);
+    const timer = window.setTimeout(() => {
+      const saved = sessionStorage.getItem(resetKey);
+      if (saved) setSubmitted(saved);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   async function send(email: string) {
     if (inFlight.current) return;
@@ -52,11 +53,11 @@ export function ForgotPassword({ locale }: { locale: Locale }) {
     } catch { setError(t.generic); }
     finally { inFlight.current = false; setBusy(false); }
   }
-  const submit = handleSubmit(async values => {
+  async function submit(values: { email: string }) {
     const parsed = z.string().trim().email(t.invalidEmail).safeParse(values.email);
     if (!parsed.success) { fieldError("email", { message: t.invalidEmail }); return; }
     await send(parsed.data);
-  });
+  }
   return <AuthShell locale={locale}>
     <h1 className={styles.heading}>{submitted ? t.checkMail : t.forgotTitle}</h1>
     <p className={styles.description}>{submitted ? t.checkHint : t.forgotHint}</p>
@@ -64,7 +65,7 @@ export function ForgotPassword({ locale }: { locale: Locale }) {
       <button className={styles.link} disabled={busy || seconds > 0} onClick={() => void send(submitted)}>{t.resendLink}{seconds > 0 ? " (" + seconds + " s)" : ""}</button>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <Link className={styles.link} href={localized(locale, "/login")} onClick={() => sessionStorage.removeItem(resetKey)}>{t.back}</Link>
-    </div> : <form className={styles.form} onSubmit={submit} noValidate>
+    </div> : <form className={styles.form} onSubmit={event => void handleSubmit(submit)(event)} noValidate>
       <input type="email" autoComplete="email" aria-label={t.email} placeholder={t.email} className={styles.field} aria-invalid={!!errors.email} {...register("email")}/>
       {errors.email && <p role="alert" className={styles.error}>{errors.email.message}</p>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
