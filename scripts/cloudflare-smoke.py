@@ -13,7 +13,7 @@ basic = "Basic " + base64.b64encode(("reviewer:" + password).encode()).decode()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
 def call(path, body=None, protected=True):
-    headers = {"Accept": "application/json, text/html", "Origin": base}
+    headers = {"Accept": "application/json, text/html", "Origin": base, "User-Agent": "Stolos-Smoke/1.0 (GitHub Actions deployment verification)"}
     if protected:
         headers["Authorization"] = basic
     data = None
@@ -24,6 +24,21 @@ def call(path, body=None, protected=True):
         with opener.open(urllib.request.Request(base + path, data=data, headers=headers), timeout=45) as res:
             return res.status, res.read(), res.geturl()
     except urllib.error.HTTPError as error:
+        # Diagnostics intentionally exclude response content, cookies, credentials,
+        # and complete redirect URLs. Never log the development mailbox.
+        if path == "/login":
+            sample = error.read(8192).decode("utf-8", "ignore").lower()
+            indicators = {
+                "cloudflare_challenge": error.headers.get("cf-mitigated") == "challenge" or "just a moment" in sample,
+                "cloudflare_access": "cloudflare access" in sample or "cloudflareaccess.com" in error.geturl(),
+                "cloudflare_error_1010": "error 1010" in sample or "error code: 1010" in sample,
+                "cloudflare_error_1020": "error 1020" in sample or "error code: 1020" in sample,
+                "cloudflare_error_1101": "error 1101" in sample or "error code: 1101" in sample,
+                "demo_gateway": "private stolos demonstration" in sample,
+                "demo_configuration_missing": "demonstration is not configured" in sample,
+                "basic_challenge": error.headers.get("WWW-Authenticate", "").lower().startswith("basic"),
+            }
+            print("Login diagnostic:", "authorized" if protected else "anonymous", "HTTP", error.code, json.dumps(indicators), flush=True)
         return error.code, b"", error.geturl()
 
 def check(condition, label):
@@ -37,10 +52,16 @@ for attempt in range(12):
         status, _, _ = call("/login", protected=False)
     except (OSError, urllib.error.URLError):
         status = 0
-    if status == 401 or status == 200:
+    if status in (401, 403, 200):
         break
     print("Deployment readiness HTTP status:", status, flush=True)
     time.sleep(3)
+if status == 403:
+    # A legitimate outer access policy may reject the CI runner before our
+    # Worker receives the request. Probe the authorized request without
+    # weakening any Cloudflare access control.
+    authorized_status, _, _ = call("/login")
+    print("Authorized login HTTP status:", authorized_status, flush=True)
 for path in ("/login", "/code", "/api/companies"):
     status, _, _ = call(path, protected=False)
     check(status == 401, "anonymous access blocked: " + path + " (HTTP " + str(status) + ")")
