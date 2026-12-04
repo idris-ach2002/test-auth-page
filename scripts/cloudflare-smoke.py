@@ -68,7 +68,7 @@ def call(path, body=None, protected=True):
                 "basic_challenge": error.headers.get("WWW-Authenticate", "").lower().startswith("basic"),
             }
             print("Login diagnostic:", "authorized" if protected else "anonymous", "HTTP", error.code, json.dumps(indicators), flush=True)
-        return error.code, b"", error.geturl()
+        return error.code, error.read(8192) if path == "/api/demo-health" else b"", error.geturl()
 
 def check(condition, label):
     if not condition:
@@ -111,6 +111,14 @@ for locale in ("fr", "en"):
         check(is_expected_redirect(body, url, target), "streamed redirect to " + target)
         status, _, url = call(target)
     check(status == 200 and path_of(url) == target, "unauthenticated dashboard redirect: " + locale)
+status, probe, _ = call("/api/demo-health")
+result = {}
+try:
+    result = json.loads(probe)
+    print("Worker database diagnostic:", {key: result.get(key) for key in ("database", "seededAccount", "category")}, flush=True)
+except (ValueError, TypeError):
+    print("Worker database diagnostic: non-JSON response", flush=True)
+check(status == 200 and result.get("database") is True and result.get("seededAccount") is True, "Worker can read seeded database (HTTP " + str(status) + ")")
 status, _, _ = call("/api/auth/sign-in/email", {"email": "none@example.com", "password": "Stolos-Test-2026"})
 check(status == 200, "seeded account sign-in (HTTP " + str(status) + ")")
 status, body, _ = call("/api/auth/get-session")
