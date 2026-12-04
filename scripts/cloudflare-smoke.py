@@ -1,16 +1,45 @@
 """Check the real deployed URL without printing credentials or mailbox content."""
 import base64
 import http.cookiejar
+from html.parser import HTMLParser
 import json
 import os
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 base = os.environ["BETTER_AUTH_URL"].rstrip("/")
 password = os.environ["DEMO_ACCESS_PASSWORD"]
 basic = "Basic " + base64.b64encode(("reviewer:" + password).encode()).decode()
-opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+class SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl)[:2] != urllib.parse.urlsplit(base)[:2]:
+            raise RuntimeError("Unexpected cross-origin redirect; refusing to forward credentials.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+opener = urllib.request.build_opener(SameOriginRedirect(), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+class RefreshParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.targets = []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "meta" and (values.get("http-equiv") or "").lower() == "refresh":
+            content = values.get("content") or ""
+            delay, sep, target = content.partition(";")
+            if sep and delay.strip() in ("0", "1") and target.strip().lower().startswith("url="):
+                self.targets.append(target.strip()[4:].strip("'\""))
+
+def path_of(url):
+    return urllib.parse.urlsplit(url).path
+
+def is_expected_redirect(body, current_url, target):
+    parser = RefreshParser()
+    parser.feed(body.decode("utf-8", "replace"))
+    return any(urllib.parse.urljoin(current_url, value) == base + target for value in parser.targets)
 
 def call(path, body=None, protected=True):
     headers = {"Accept": "application/json, text/html", "Origin": base, "User-Agent": "Stolos-Smoke/1.0 (GitHub Actions deployment verification)"}
@@ -70,13 +99,23 @@ for path in ("/fr/login", "/en/login", "/email"):
     check(status == 200, "page responds: " + path + " (HTTP " + str(status) + ")")
 status, body, _ = call("/api/companies")
 check(status == 200 and isinstance(json.loads(body), list) and len(json.loads(body)) > 0, "server company data")
-status, _, url = call("/fr/dashboard")
-check(status == 200 and "/login" in url, "unauthenticated dashboard redirect")
+status, body, _ = call("/api/auth/get-session")
+check(status == 200 and json.loads(body) is None, "no application session before sign-in")
+for locale in ("fr", "en"):
+    target = "/" + locale + "/login"
+    status, body, url = call("/" + locale + "/dashboard")
+    print("Anonymous dashboard:", locale, "HTTP", status, "path", path_of(url), flush=True)
+    # Next.js may emit a meta refresh after streaming has begun. urllib follows
+    # HTTP redirects, but does not execute browser redirects in HTML.
+    if status == 200 and path_of(url) == "/" + locale + "/dashboard":
+        check(is_expected_redirect(body, url, target), "streamed redirect to " + target)
+        status, _, url = call(target)
+    check(status == 200 and path_of(url) == target, "unauthenticated dashboard redirect: " + locale)
 status, _, _ = call("/api/auth/sign-in/email", {"email": "none@example.com", "password": "Stolos-Test-2026"})
-check(status == 200, "seeded account sign-in")
+check(status == 200, "seeded account sign-in (HTTP " + str(status) + ")")
 status, body, _ = call("/api/auth/get-session")
 check(status == 200 and json.loads(body).get("user", {}).get("email") == "none@example.com", "real authenticated session")
-status, _, url = call("/fr/dashboard")
-check(status == 200 and "/dashboard" in url, "authenticated dashboard")
+status, body, url = call("/fr/dashboard")
+check(status == 200 and path_of(url) == "/fr/dashboard" and b"none@example.com" in body, "authenticated dashboard renders account (HTTP " + str(status) + ")")
 check(call("/code")[0] == 200, "protected test mailbox responds")
 check(call("/api/auth/sign-out", {})[0] == 200, "sign out")
