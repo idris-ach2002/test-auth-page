@@ -59,6 +59,7 @@ jobs:
       - name: Install deployment adapter in the runner
         run: |
           bun add --dev --exact @opennextjs/cloudflare@1.20.20 wrangler@4.171.0
+          bun add --exact @prisma/adapter-neon@7.10.1
           printf '%s\n' 'import { defineCloudflareConfig } from "@opennextjs/cloudflare";' 'export default defineCloudflareConfig({});' > open-next.config.ts
       - name: Generate Prisma and verify unit tests
         env:
@@ -66,6 +67,22 @@ jobs:
         run: |
           bun --bun run prisma generate
           bun run test
+      - name: Generate the workerd Prisma client and select the Neon adapter
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5433/test_auth
+        run: |
+          cp prisma/schema.prisma "$RUNNER_TEMP/stolos-node-schema.prisma"
+          cp src/lib/prisma.ts "$RUNNER_TEMP/stolos-node-prisma.ts"
+          python3 - <<'PY'
+          from pathlib import Path
+          schema = Path("prisma/schema.prisma")
+          source = schema.read_text()
+          old = 'provider = "prisma-client"'
+          assert old in source
+          schema.write_text(source.replace(old, old + '\n  runtime = "workerd"', 1))
+          PY
+          cp cloudflare/prisma-worker.ts.txt src/lib/prisma.ts
+          bun --bun run prisma generate
       - name: Build Next.js for Workers
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5433/test_auth
@@ -75,6 +92,13 @@ jobs:
         run: |
           mv .open-next/worker.js .open-next/worker-inner.js
           printf '%s\n' 'import worker from "./worker-inner.js";' 'import { withDemoGate } from "../cloudflare/gate.mjs";' 'export * from "./worker-inner.js";' 'export default withDemoGate(worker);' > .open-next/worker.js
+      - name: Restore Node.js Prisma for database migrations and seeding
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5433/test_auth
+        run: |
+          cp "$RUNNER_TEMP/stolos-node-schema.prisma" prisma/schema.prisma
+          cp "$RUNNER_TEMP/stolos-node-prisma.ts" src/lib/prisma.ts
+          bun --bun run prisma generate
       - name: Apply database migrations and initialize test accounts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

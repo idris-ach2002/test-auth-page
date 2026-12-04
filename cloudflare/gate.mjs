@@ -35,13 +35,31 @@ export function withDemoGate(worker) {
       headers.delete("Authorization");
       headers.set("x-stolos-demo-gate", env.DEMO_ACCESS_PASSWORD);
       const forwarded = new Request(request, { headers });
-      return scope.run({ connectionString: env.DATABASE_URL }, async () => {
-        const response = await worker.fetch(forwarded, env, ctx);
-        const responseHeaders = new Headers(response.headers);
-        responseHeaders.set("Cache-Control", "private, no-store");
-        return new Response(response.body, {
-          status: response.status, statusText: response.statusText, headers: responseHeaders,
-        });
+      const requestScope = { connectionString: env.DATABASE_URL };
+      return scope.run(requestScope, async () => {
+        let cleaned = false;
+        const cleanup = async () => {
+          if (cleaned) return;
+          cleaned = true;
+          if (requestScope.prisma) await requestScope.prisma.$disconnect();
+        };
+        try {
+          const response = await worker.fetch(forwarded, env, ctx);
+          const responseHeaders = new Headers(response.headers);
+          responseHeaders.set("Cache-Control", "private, no-store");
+          // Preserve streamed Next.js responses; close the per-request database
+          // connection only once the response is consumed.
+          const body = response.body?.pipeThrough(new TransformStream({
+            async flush() { await cleanup(); },
+          })) ?? null;
+          if (!body) ctx.waitUntil(cleanup());
+          return new Response(body, {
+            status: response.status, statusText: response.statusText, headers: responseHeaders,
+          });
+        } catch (error) {
+          ctx.waitUntil(cleanup());
+          throw error;
+        }
       });
     },
   };
