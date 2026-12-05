@@ -11,7 +11,7 @@ import styles from "./auth.module.css";
 type Company = { id: string; name: string; description: Record<Locale, string>; sectors: Sector[]; status: CompanyStatus };
 
 export function StolosMark({ className }: { className?: string }) {
-  return <svg className={className} viewBox="0 0 128 128" fill="none" aria-label="Stolos" role="img">
+  return <svg className={className} width="128" height="128" viewBox="0 0 128 128" fill="none" aria-label="Stolos" role="img">
     <g stroke="currentColor" strokeWidth="7" strokeLinecap="round">
       <path d="M75 11C40 12 22 42 27 68c4 24 24 39 47 36"/>
       <path d="M22 30C2 57 16 93 47 108c30 14 65-1 75-33"/>
