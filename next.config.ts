@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
+const workerBuild = process.env.STOLOS_CLOUDFLARE === "1";
+
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  // OpenNext does not yet fully support Next.js Cache Components.
+  ...(workerBuild ? { output: "standalone" as const } : { cacheComponents: true, partialPrefetching: true }),
   turbopack: {
     rules: {
       "*.css": {
