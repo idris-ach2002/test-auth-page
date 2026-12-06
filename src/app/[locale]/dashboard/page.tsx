@@ -15,5 +15,8 @@ async function Protected({ params }: { params: Promise<{ locale: string }> }) {
   return <Dashboard locale={locale} name={session.user.name} email={session.user.email}/>;
 }
 export default function Page({ params }: { params: Promise<{ locale: string }> }) {
+  // On Workers, Cache Components are disabled. Wait for the session check
+  // before streaming so an anonymous document request can receive a 307.
+  if (process.env.STOLOS_CLOUDFLARE === "1") return <Protected params={params}/>;
   return <Suspense fallback={null}><Protected params={params}/></Suspense>;
 }
