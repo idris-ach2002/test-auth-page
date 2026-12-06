@@ -24,7 +24,7 @@ Share only the reviewer password with authorized reviewers through a private cha
 
 ## Important limits
 
-- This initial deployment uses direct TLS PostgreSQL connections and request-scoped Prisma clients. Hyperdrive is recommended for sustained production usage but requires separate provisioning and permissions. Do not enable query caching for authentication data.
+- The Worker build uses a workerd-generated Prisma client and the Neon WebSocket adapter with request-scoped connections. Local development, migration and seed keep the original Node.js Prisma client and PostgreSQL adapter. The workflow prepares the Worker variant only in the runner, then restores the Node.js schema and client before seeding. Hyperdrive is an alternative for sustained production usage; do not enable query caching for authentication data.
 - The Cloudflare build disables Cache Components because OpenNext does not fully support them. The original local Next configuration is preserved.
 - The adapter and Wrangler are installed in the deployment runner so the original frozen application lockfile remains unchanged. Wrangler resolves the current major version 4.
 - The free Workers plan may impose compressed bundle or CPU limits. If deployment fails, inspect the Actions log; do not upgrade a billing plan automatically.
