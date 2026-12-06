@@ -1,63 +1,64 @@
 # Stolos — authentication exercise
 
-Starter for the front-end exercise. The back end is ready: you build the screens from the Figma file on top of it.
+Implementation of the authentication screens for the Histia technical exercise. The original Better Auth configuration and Prisma schema are preserved.
 
-Stack: Next.js (App Router), Better Auth, Prisma + PostgreSQL, Tailwind. `react-hook-form` and `@tanstack/react-query` are installed.
+## Quick start
 
-## Setup
-
-Requires [Bun](https://bun.sh) and Docker.
+Requirements: Bun and Docker.
 
 ```bash
-bun install
+bun install --frozen-lockfile
 cp .env.example .env
-bun run db:setup   # starts Postgres on port 5433, applies migrations, creates the test accounts
+bun run db:setup
 bun run dev
 ```
 
-`bun run db:seed` puts the test accounts back in their initial state at any time.
+Open [http://localhost:3000/login](http://localhost:3000/login). Open [http://localhost:3000/code](http://localhost:3000/code) in a second tab to retrieve demonstration codes and reset links.
 
-## What is provided
-
-| File | Role |
-|---|---|
-| `src/lib/auth.ts` | Better Auth server configuration |
-| `src/lib/auth-client.ts` | Better Auth client (`authClient`), with the two-factor plugin |
-| `src/app/api/auth/[...all]/route.ts` | All auth endpoints, under `/api/auth` |
-| `src/app/code/page.tsx` | The `/code` helper page (see below) |
-| `src/app/globals.css` | Stolos design tokens (colors, text sizes, spacing, radii) and the `glassmorphism` utility |
-| `src/components/ui/` | `Button`, `Input`, `PasswordInput`, copied from the Stolos web app |
-| `src/components/sectors/` | Company sectors from the Stolos web app: list, colours and icons (`sectors.ts`) and the `SectorTag` component. Sector names are not translated: that is part of the exercise. The rest of the company card is yours to build. |
-| `src/components/company/company-status.ts` | Company statuses from the Stolos web app (`CompanyStatus`) |
-| `src/app/page.tsx` | Start page: preview of these building blocks, to replace with your screens |
-
-The tokens redefine part of Tailwind's scale: `text-xs` … `text-xl` follow the Stolos sizes, and the spacing names (`xs`, `s`, `sm`, `m`, `l`, `xl`, `2xl`, `3xl`, `4xl`) also apply to sizing utilities, so `max-w-xl` is 1.5rem. Use explicit values such as `max-w-[36rem]` for widths.
-
-No real email is sent and no authenticator app is needed. Open **`/code`** in another tab: for every account it shows the current authenticator code, the last code "sent by email", the recovery codes and the last password-reset link.
+`bun run db:seed` restores the four original test accounts. If PostgreSQL is still starting when the migration runs, wait until Docker reports it ready, then run `bun run db:setup` again.
 
 ## Routes
 
-| Path | What it is |
-|---|---|
-| `/` | Start page: preview of the provided building blocks. Replace it with your screens. |
-| `/code` | Helper page: codes, recovery codes and reset links of every account (see above). |
-| `/api/auth/*` | Auth endpoints served by Better Auth, listed below. |
+| Route | Purpose |
+| --- | --- |
+| `/`, `/login` | French sign-in and sign-up |
+| `/fr/login`, `/en/login` | Localized authentication and MFA |
+| `/{fr,en}/forgot-password` | Password reset request and confirmation |
+| `/{fr,en}/reset-password?token=...` | Choose a new password |
+| `/email`, `/{fr,en}/email` | Password-reset email design preview |
+| `/{fr,en}/dashboard` | Server-protected page with sign-out |
+| `/api/companies` | Demonstration company card data |
+| `/code` | Original development-only test mailbox |
 
-No other page exists yet: sign-in, sign-up, verification and password-reset pages are yours to create, at the paths you choose.
+## Design and architecture
 
-| Method | Path | Action |
-|---|---|---|
-| POST | `/api/auth/sign-up/email` | Sign up |
-| POST | `/api/auth/sign-in/email` | Sign in |
-| POST | `/api/auth/two-factor/verify-totp` | Verify app code |
-| POST | `/api/auth/two-factor/send-otp` | Send email code |
-| POST | `/api/auth/two-factor/verify-otp` | Verify email code |
-| POST | `/api/auth/two-factor/verify-backup-code` | Verify recovery code |
-| POST | `/api/auth/request-password-reset` | Ask for a reset link |
-| GET | `/api/auth/reset-password/:token` | The reset link itself: redirects to `redirectTo?token=…` |
-| POST | `/api/auth/reset-password` | Set the new password |
-| GET | `/api/auth/get-session` | Current session |
-| POST | `/api/auth/sign-out` | Sign out |
+- Next.js App Router, React, TypeScript, Tailwind and the supplied Stolos components.
+- React Hook Form and Zod for form validation.
+- TanStack Query fetches company data from the server. Sector labels, company statuses and interface copy are localized.
+- URL-based localization, with French as the default. Change the `/fr/` prefix to `/en/` to switch languages.
+- The registration design has no name input; the email local part is used as the name required by Better Auth.
+- The pending MFA method is stored in session storage without storing passwords or verification codes. Resend deadlines are stored as absolute timestamps in local storage and reconciled with rate-limit responses.
+- The logo and decorative company cards are reconstructed from the supplied screenshots. Company data is demonstration data, not verified business records.
+- The email route is a design preview; the actual one-time reset link is retrieved through the original test mailbox at `/code`.
+
+## Verification
+
+```bash
+bun run test
+bun run typecheck
+bun run lint
+bun run build
+```
+
+See [TESTING.md](TESTING.md) for the manual acceptance checklist. The tests and checklist describe expected behavior and are not a claim that every test has passed.
+
+## Deployment and security
+
+This is a technical-exercise demonstration, **not a production authentication deployment**. The original `/code` page exposes test-account secrets and password-reset links. Run locally or restrict the entire demonstration to authorized reviewers. Never connect this exercise to a real user database or expose the development mailbox publicly. Use a fresh database and a new Better Auth secret for any hosted demonstration. The Docker PostgreSQL service is for local development.
+
+## Original starter documentation
+
+The following section is retained as a reference for the authentication endpoints, original test accounts and server behavior.
 
 ## Test accounts
 

@@ -26,6 +26,8 @@ export function ForgotPassword({ locale }: { locale: Locale }) {
   const { seconds, start } = useCooldown("stolos-reset-cooldown");
   useEffect(() => {
     const saved = sessionStorage.getItem(resetKey);
+    // Restore the browser-only confirmation state after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (saved) setSubmitted(saved);
   }, []);
   async function send(email: string) {

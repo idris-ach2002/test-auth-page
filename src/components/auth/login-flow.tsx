@@ -12,42 +12,36 @@ import { AuthShell } from "./auth-shell";
 import { localized, type Locale } from "./locale";
 import { authError, messages, type Messages } from "./messages";
 import { postAuth, useCooldown } from "./cooldown";
+import { emptyCode, editCode, pasteCode } from "./otp";
 import styles from "./auth.module.css";
 
 type Method = "totp" | "otp";
 type Pending = { email: string; methods: Method[]; mode: Method; started: number };
 const pendingKey = "stolos-mfa-pending";
-type Credentials = { name: string; email: string; password: string; confirm: string };
-const empty = { name: "", email: "", password: "", confirm: "" };
+type Credentials = { email: string; password: string; confirm: string };
+const empty = { email: "", password: "", confirm: "" };
 
 function Primary({ children, busy }: { children: React.ReactNode; busy?: boolean }) {
   return <Button type="submit" variant="primary" size="lg" alignment="center" textSize="base" className="w-full" isLoading={busy}>{children}</Button>;
 }
 
-function CodeInput({ t, disabled, onComplete, reset }: { t: Messages; disabled: boolean; onComplete: (code: string) => void; reset: number }) {
-  const [digits, setDigits] = useState<string[]>(Array(6).fill(""));
+function CodeInput({ t, disabled, onComplete }: { t: Messages; disabled: boolean; onComplete: (code: string) => void }) {
+  const [digits, setDigits] = useState(emptyCode);
   const refs = useRef<(HTMLInputElement | null)[]>([]);
-  useEffect(() => { setDigits(Array(6).fill("")); refs.current[0]?.focus(); }, [reset]);
+  useEffect(() => { if (!disabled) refs.current.find(el => el && !el.value)?.focus(); }, [disabled]);
   function apply(next: string[], focus: number) {
     setDigits(next);
     if (next.every(Boolean)) onComplete(next.join(""));
     else refs.current[Math.min(5, focus)]?.focus();
   }
   function change(index: number, value: string) {
-    const clean = value.replace(/\D/g, "");
-    if (clean.length >= 6) { apply(clean.slice(0, 6).split(""), 5); return; }
-    const next = [...digits];
-    next[index] = clean.slice(-1);
-    apply(next, clean ? index + 1 : index);
+    const next = editCode(digits, index, value);
+    apply(next.digits, next.focus);
   }
   function paste(event: ClipboardEvent<HTMLInputElement>, index: number) {
     event.preventDefault();
-    const clean = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
-    if (!clean) return;
-    if (clean.length === 6) { apply(clean.split(""), 5); return; }
-    const next = [...digits];
-    clean.split("").forEach((value, i) => { if (index + i < 6) next[index + i] = value; });
-    apply(next, index + clean.length);
+    const next = pasteCode(digits, index, event.clipboardData.getData("text"));
+    if (next) apply(next.digits, next.focus);
   }
   function key(event: KeyboardEvent<HTMLInputElement>, index: number) {
     if (event.key === "Backspace" && !digits[index] && index > 0) { const next = [...digits]; next[index - 1] = ""; apply(next, index - 1); }
@@ -104,14 +98,14 @@ function Mfa({ pending, locale, onChange, onBack }: { pending: Pending; locale: 
     if (next === "otp") void send();
   }
   return <>
-    <h1 className={styles.heading}>{t.verify}</h1>
+    <h1 className={styles.heading}>{mode === "backup" ? t.recoveryTitle : t.verify}</h1>
     {mode === "backup" ? <form className={styles.form} onSubmit={e => { e.preventDefault(); if (backup.trim()) void verify(backup.trim()); }}>
       <p className={styles.description}>{t.recoveryHint}</p>
       <input className={styles.field} aria-label={t.recoveryLabel} placeholder={t.recoveryLabel} value={backup} onChange={e => setBackup(e.target.value)} required autoComplete="off"/>
       <Primary busy={busy}>{t.verifyButton}</Primary>
       <button type="button" className={styles.link} onClick={() => { setMode(pending.mode); setError(""); setReset(n => n + 1); }}>{t.backCode}</button>
     </form> : <>
-      <CodeInput t={t} disabled={busy} onComplete={verify} reset={reset}/>
+      <CodeInput key={reset} t={t} disabled={busy} onComplete={verify}/>
       <div className={styles.actions}>
         {mode === "totp" && pending.methods.includes("otp") && <button className={styles.link} disabled={busy} onClick={() => switchMode("otp")}>{t.sendEmail}</button>}
         {mode === "otp" && <button className={styles.link} disabled={busy || seconds > 0} onClick={() => void send()}>{t.resend}{seconds > 0 ? " (" + seconds + " s)" : ""}</button>}
@@ -137,10 +131,13 @@ export function LoginFlow({ locale }: { locale: Locale }) {
       const raw = sessionStorage.getItem(pendingKey);
       if (raw) {
         const value = JSON.parse(raw) as Pending;
+        // Restore the browser-only challenge after hydration.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         if (Date.now() - value.started < 600_000 && value.methods.length) setPending(value);
         else sessionStorage.removeItem(pendingKey);
       }
     } catch { sessionStorage.removeItem(pendingKey); }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(true);
   }, []);
   function savePending(value: Pending) { sessionStorage.setItem(pendingKey, JSON.stringify(value)); setPending(value); }
@@ -149,16 +146,17 @@ export function LoginFlow({ locale }: { locale: Locale }) {
     const schema = z.object({
       email: z.string().trim().email(t.invalidEmail),
       password: registration ? z.string().min(8, t.invalidPassword) : z.string().min(1, t.required),
-      name: registration ? z.string().trim().min(1, t.invalidName) : z.string(),
       confirm: z.string(),
     }).refine(v => !registration || v.password === v.confirm, { path: ["confirm"], message: t.mismatch });
     const parsed = schema.safeParse(values);
     if (!parsed.success) { parsed.error.issues.forEach(issue => fieldError(issue.path[0] as keyof Credentials, { message: issue.message })); return; }
-    const { email, password, name } = parsed.data;
+    const { email, password } = parsed.data;
+    // Better Auth requires a name; the provided sign-up design has no name field.
+    const name = email.split("@")[0];
     try {
       const result = registration ? await authClient.signUp.email({ email, password, name }) : await authClient.signIn.email({ email, password });
       if (result.error) { setError(authError(result.error, t)); return; }
-      const data = result.data as { twoFactorRedirect?: boolean; twoFactorMethods?: Method[] } | null;
+      const data = result.data as unknown as { twoFactorRedirect?: boolean; twoFactorMethods?: Method[] } | null;
       if (data?.twoFactorRedirect) {
         const methods = (data.twoFactorMethods || []).filter(m => m === "totp" || m === "otp");
         if (!methods.length) { setError(t.generic); return; }
@@ -175,8 +173,7 @@ export function LoginFlow({ locale }: { locale: Locale }) {
         {[false, true].map((value, i) => <button key={i} type="button" role="tab" aria-selected={registration === value} className={styles.tab + (registration === value ? " " + styles.activeTab : "")} onClick={() => { setRegistration(value); setError(""); reset(empty); }}>{value ? t.signUp : t.signIn}</button>)}
       </div>
       <form className={styles.form} onSubmit={submit} noValidate>
-        {registration && <><input className={styles.field} aria-label={t.name} placeholder={t.name} autoComplete="name" aria-invalid={!!errors.name} {...register("name")}/>{errors.name && <span className={styles.error}>{errors.name.message}</span>}</>}
-        <input className={styles.field} aria-label={t.email} placeholder={t.email} type="email" autoComplete="email" aria-invalid={!!errors.email} {...register("email")}/>
+          <input className={styles.field} aria-label={t.email} placeholder={t.email} type="email" autoComplete="email" aria-invalid={!!errors.email} {...register("email")}/>
         {errors.email && <span className={styles.error}>{errors.email.message}</span>}
         <PasswordInput label={t.password} visibilityLabels={t} errorMessage={errors.password?.message} autoComplete={registration ? "new-password" : "current-password"} {...register("password")}/>
         {registration && <PasswordInput label={t.confirm} visibilityLabels={t} errorMessage={errors.confirm?.message} autoComplete="new-password" {...register("confirm")}/>}
