@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
@@ -58,10 +58,10 @@ function Mfa({ pending, locale, onChange, onBack }: { pending: Pending; locale: 
   const [error, setError] = useState("");
   const [reset, setReset] = useState(0);
   const [busy, setBusy] = useState(false);
-  const sending = useRef(false), verifying = useRef(false), autoSent = useRef(false);
+  const sending = useRef(false), verifying = useRef(false);
   const cooldownKey = "stolos-otp:" + pending.email;
   const { seconds, start } = useCooldown(cooldownKey);
-  async function send() {
+  const send = useCallback(async () => {
     if (sending.current || Number(localStorage.getItem(cooldownKey) || 0) > Date.now()) return;
     sending.current = true; setBusy(true); setError("");
     try {
@@ -70,19 +70,21 @@ function Mfa({ pending, locale, onChange, onBack }: { pending: Pending; locale: 
       else { start(); setReset(r => r + 1); }
     } catch { setError(t.generic); }
     finally { sending.current = false; setBusy(false); }
-  }
-  // The pending cookie is supplied by Better Auth. Never store passwords or codes.
+  }, [cooldownKey, start, t]);
+
+  // Send automatically once per email-only challenge, after the effect has committed.
+  // Cleanup cancels the queued request if React remounts the component.
+  const emailOnly = pending.methods.length === 1 && pending.methods[0] === "otp";
   useEffect(() => {
-    if (pending.methods.length === 1 && pending.methods[0] === "otp" && !autoSent.current) {
-      autoSent.current = true;
-      if (!sessionStorage.getItem("stolos-otp-sent:" + pending.started)) {
-        sessionStorage.setItem("stolos-otp-sent:" + pending.started, "1");
-        void send();
-      }
-    }
-    // Only auto-send once per pending challenge.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending.started]);
+    if (!emailOnly) return;
+    const key = "stolos-otp-sent:" + pending.started;
+    const timer = window.setTimeout(() => {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+      void send();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [emailOnly, pending.started, send]);
   async function verify(code: string) {
     if (verifying.current || sending.current) return;
     verifying.current = true; setBusy(true); setError("");
@@ -127,21 +129,21 @@ export function LoginFlow({ locale }: { locale: Locale }) {
   const [ready, setReady] = useState(false);
   const { register, handleSubmit, reset, setError: fieldError, formState: { errors, isSubmitting } } = useForm<Credentials>({ defaultValues: empty });
   useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(pendingKey);
-      if (raw) {
-        const value = JSON.parse(raw) as Pending;
-        // Restore the browser-only challenge after hydration.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        if (Date.now() - value.started < 600_000 && value.methods.length) setPending(value);
-        else sessionStorage.removeItem(pendingKey);
-      }
-    } catch { sessionStorage.removeItem(pendingKey); }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setReady(true);
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = sessionStorage.getItem(pendingKey);
+        if (raw) {
+          const value = JSON.parse(raw) as Pending;
+          if (Date.now() - value.started < 600_000 && value.methods.length) setPending(value);
+          else sessionStorage.removeItem(pendingKey);
+        }
+      } catch { sessionStorage.removeItem(pendingKey); }
+      setReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
   function savePending(value: Pending) { sessionStorage.setItem(pendingKey, JSON.stringify(value)); setPending(value); }
-  const submit = handleSubmit(async values => {
+  async function submit(values: Credentials) {
     setError("");
     const schema = z.object({
       email: z.string().trim().email(t.invalidEmail),
@@ -164,7 +166,7 @@ export function LoginFlow({ locale }: { locale: Locale }) {
         reset(empty);
       } else router.replace(localized(locale, "/dashboard"));
     } catch { setError(t.generic); }
-  });
+  }
   return <AuthShell locale={locale}>
     {!ready ? <div aria-busy="true"/> : pending ? <Mfa pending={pending} locale={locale} onChange={savePending} onBack={() => { sessionStorage.removeItem(pendingKey); setPending(null); setError(""); }}/> : <>
       <h1 className={styles.heading}>{registration ? t.registerTitle : t.welcome}</h1>
@@ -172,7 +174,7 @@ export function LoginFlow({ locale }: { locale: Locale }) {
       <div className={styles.tabs} role="tablist">
         {[false, true].map((value, i) => <button key={i} type="button" role="tab" aria-selected={registration === value} className={styles.tab + (registration === value ? " " + styles.activeTab : "")} onClick={() => { setRegistration(value); setError(""); reset(empty); }}>{value ? t.signUp : t.signIn}</button>)}
       </div>
-      <form className={styles.form} onSubmit={submit} noValidate>
+      <form className={styles.form} onSubmit={event => void handleSubmit(submit)(event)} noValidate>
           <input className={styles.field} aria-label={t.email} placeholder={t.email} type="email" autoComplete="email" aria-invalid={!!errors.email} {...register("email")}/>
         {errors.email && <span className={styles.error}>{errors.email.message}</span>}
         <PasswordInput label={t.password} visibilityLabels={t} errorMessage={errors.password?.message} autoComplete={registration ? "new-password" : "current-password"} {...register("password")}/>
