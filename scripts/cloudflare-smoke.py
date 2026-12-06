@@ -3,6 +3,7 @@ import base64
 import http.cookiejar
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -30,10 +31,22 @@ def check(condition, label):
         raise RuntimeError("Smoke check failed: " + label)
     print("PASS:", label)
 
+# A new workers.dev deployment may take a short time to become reachable.
+for attempt in range(12):
+    try:
+        status, _, _ = call("/login", protected=False)
+    except (OSError, urllib.error.URLError):
+        status = 0
+    if status == 401 or status == 200:
+        break
+    print("Deployment readiness HTTP status:", status, flush=True)
+    time.sleep(3)
 for path in ("/login", "/code", "/api/companies"):
-    check(call(path, protected=False)[0] == 401, "anonymous access blocked: " + path)
+    status, _, _ = call(path, protected=False)
+    check(status == 401, "anonymous access blocked: " + path + " (HTTP " + str(status) + ")")
 for path in ("/fr/login", "/en/login", "/email"):
-    check(call(path)[0] == 200, "page responds: " + path)
+    status, _, _ = call(path)
+    check(status == 200, "page responds: " + path + " (HTTP " + str(status) + ")")
 status, body, _ = call("/api/companies")
 check(status == 200 and isinstance(json.loads(body), list) and len(json.loads(body)) > 0, "server company data")
 status, _, url = call("/fr/dashboard")

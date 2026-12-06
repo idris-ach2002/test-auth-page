@@ -24,5 +24,8 @@
   ],
   "observability": {
     "enabled": true
+  },
+  "vars": {
+    "STOLOS_CLOUDFLARE": "1"
   }
 }

@@ -1,6 +1,9 @@
 import { createOTP } from "@better-auth/utils/otp";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { connection } from "next/server";
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
+import { timingSafeEqual } from "node:crypto";
 import { Suspense } from "react";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -53,6 +56,13 @@ const Code = ({ value, sentAt }: { value?: string | null; sentAt?: Date }) =>
 // Reads the database on every request, so it streams in behind the static page shell.
 const Accounts = async () => {
   await connection();
+  // Local exercise remains unchanged. The hosted mailbox additionally
+  // requires the proof inserted by the private Worker gateway.
+  if (process.env.STOLOS_CLOUDFLARE === "1" || process.env.DEMO_ACCESS_PASSWORD) {
+    const expected = Buffer.from(process.env.DEMO_ACCESS_PASSWORD || "");
+    const actual = Buffer.from((await headers()).get("x-stolos-demo-gate") || "");
+    if (!expected.length || actual.length !== expected.length || !timingSafeEqual(actual, expected)) notFound();
+  }
   const accounts = await loadAccounts();
 
   return (

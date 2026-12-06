@@ -33,6 +33,7 @@ export function withDemoGate(worker) {
       }
       const headers = new Headers(request.headers);
       headers.delete("Authorization");
+      headers.set("x-stolos-demo-gate", env.DEMO_ACCESS_PASSWORD);
       const forwarded = new Request(request, { headers });
       return scope.run({ connectionString: env.DATABASE_URL }, async () => {
         const response = await worker.fetch(forwarded, env, ctx);

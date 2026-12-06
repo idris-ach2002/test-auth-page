@@ -73,8 +73,8 @@ jobs:
         run: bunx opennextjs-cloudflare build
       - name: Add private demo gateway
         run: |
-          printf '%s\n' 'import worker from "./worker.js";' 'import { withDemoGate } from "../cloudflare/gate.mjs";' 'export * from "./worker.js";' 'export default withDemoGate(worker);' > .open-next/gated-worker.js
-          node -e 'const fs=require("node:fs"); const c=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8")); c.main=".open-next/gated-worker.js"; fs.writeFileSync("wrangler.jsonc",JSON.stringify(c,null,2));'
+          mv .open-next/worker.js .open-next/worker-inner.js
+          printf '%s\n' 'import worker from "./worker-inner.js";' 'import { withDemoGate } from "../cloudflare/gate.mjs";' 'export * from "./worker-inner.js";' 'export default withDemoGate(worker);' > .open-next/worker.js
       - name: Apply database migrations and initialize test accounts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
