@@ -7,7 +7,8 @@ const nextConfig: NextConfig = {
   ...(workerBuild ? { output: "standalone" as const, serverExternalPackages: ["@prisma/adapter-neon", "@neondatabase/serverless"] } : { cacheComponents: true, partialPrefetching: true }),
   turbopack: {
     rules: {
-      "*.css": {
+      // Component .module.css files need Next's native scoped class exports.
+      "globals.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },
