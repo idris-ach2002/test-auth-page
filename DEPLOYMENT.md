@@ -30,3 +30,7 @@ Share only the reviewer password with authorized reviewers through a private cha
 - The free Workers plan may impose compressed bundle or CPU limits. If deployment fails, inspect the Actions log; do not upgrade a billing plan automatically.
 - Cloudflare Access is preferable for longer-lived demos. The Basic gateway is deliberately limited to this exercise.
 - The smoke checks cover anonymous blocking, both login languages, API data, dashboard access, seeded account login and logout. Full MFA and password recovery require browser acceptance tests.
+
+## Authentication secret rotation
+
+Updating BETTER_AUTH_SECRET in GitHub does not change the running Worker until a deployment. During deployment the seed checks whether the existing four exercise accounts' MFA material can be decrypted with the configured key. If not, it regenerates only those four accounts using the supplied seed, then checks the new MFA secrets and recovery codes before publication. Separately registered accounts are not deleted; old sessions and any independently enrolled MFA material may be invalid after rotation. The hosted mailbox is also checked for rendered exercise accounts after publication. For reviewer-password-only rotation, set the independent DEMO_ACCESS_PASSWORD secret instead of rotating the application encryption key.

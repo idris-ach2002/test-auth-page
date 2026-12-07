@@ -125,5 +125,9 @@ status, body, _ = call("/api/auth/get-session")
 check(status == 200 and json.loads(body).get("user", {}).get("email") == "none@example.com", "real authenticated session")
 status, body, url = call("/fr/dashboard")
 check(status == 200 and path_of(url) == "/fr/dashboard" and b"none@example.com" in body, "authenticated dashboard renders account (HTTP " + str(status) + ")")
-check(call("/code")[0] == 200, "protected test mailbox responds")
+status, mailbox, _ = call("/code")
+check(status == 200 and all(email.encode() in mailbox for email in (
+    "none@example.com", "app@example.com", "both@example.com", "email@example.com"
+)), "protected test mailbox renders all four exercise accounts")
+check(b"Recovery codes" in mailbox, "MFA recovery material renders in the test mailbox")
 check(call("/api/auth/sign-out", {})[0] == 200, "sign out")
